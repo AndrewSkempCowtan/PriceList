@@ -1,8 +1,0 @@
-# InDesign lock/temp files
-*.idlk
-~*.indd
-# macOS
-.DS_Store
-# Generated output
-output/
-*.pdf.tmp

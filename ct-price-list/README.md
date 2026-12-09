@@ -49,8 +49,9 @@ Keep this layout. The scripts look for `Contents/` and `Output/` next to their o
 ## One-time setup
 
 1. Install Adobe InDesign and the **Optima LT Std** fonts.
-2. Keep this repository on your computer (not online-only) so InDesign can read the scripts and data.
-3. Save the exports into `Contents/data/` as described in [Keep the data on your computer](#keep-the-data-on-your-computer).
+2. Keep this repository on your computer (not online-only) so InDesign can read the scripts and data. The folders need to be in the Scripts Panel Folder. To do this, simply download this raw repository, then open InDesign.
+3. Go to the Window tab in InDesign, then select Utilities>Scripts (can also be done with the shortcut Option Command F11)
+4. Ctrl click on the User folder and select reveal in Finder. You will then open the Scripts Panel Folder in which you can drag and drop the ct-price-list from the Downloads Folder into the Scripts Panel Folder.
 
 ### Running a script
 

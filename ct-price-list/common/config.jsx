@@ -28,11 +28,11 @@ function ctLoadConfig(root) {
 
     // Ask on each build so the user can choose both the country and its source export.
     // The selected path is runtime-only; config.json/config.local.json are not changed.
-    ctSelectBuildCountryAndDataFile(cfg);
+    ctSelectBuildCountryAndDataFile(cfg, root);
     return cfg;
 }
 
-function ctSelectBuildCountryAndDataFile(cfg) {
+function ctSelectBuildCountryAndDataFile(cfg, root) {
     var countryDialog = app.dialogs.add({ name: "Price List Country" });
     var countryDropdown;
     with (countryDialog.dialogColumns.add()) {
@@ -50,15 +50,25 @@ function ctSelectBuildCountryAndDataFile(cfg) {
     countryDialog.destroy();
     if (!accepted) {
         alert("Price list build cancelled.");
-        exit();
+        return;
     }
 
     var region = (selectedIndex == 1 ? "CA" : "US");
     var countryName = (region == "CA" ? "Canada" : "United States");
-    var dataFile = File.openDialog("Select the " + countryName + " price list data file");
+    var dataFolder = Folder(root.fullName + "/data");
+    var previousFolder = Folder.current;
+    var dataFile = null;
+
+    try {
+        if (dataFolder.exists) Folder.current = dataFolder;
+        dataFile = File.openDialog("Select the " + countryName + " price list data file");
+    } finally {
+        Folder.current = previousFolder;
+    }
+
     if (dataFile == null) {
         alert("Price list build cancelled; no data file was selected.");
-        exit();
+        return;
     }
 
     cfg.region = region;

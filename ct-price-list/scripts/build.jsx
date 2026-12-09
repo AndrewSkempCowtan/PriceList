@@ -6,6 +6,7 @@ var CT_PATTERNS = ctParsePatternSpec(CT.collection ? CT.collection.patterns : ""
 var CT_DEBUG = true; // Set false to disable diagnostic logging.
 var CT_DEBUG_LOG_ENABLED = true;
 var CT_DEBUG_LOG_FAILURE_ALERTED = false;
+var CT_DEBUG_LOG_PATH = CT_ROOT.fullName + "/output/build-debug.log";
 
 ctDebugStart();
 try {
@@ -34,19 +35,55 @@ function ctDebugWrite(message, mode) {
     if (!CT_DEBUG_LOG_ENABLED) {
         return;
     }
-    try {
-        var debugFile = File(CT_ROOT.fullName + "/output/build-debug.log");
-        if (!debugFile.open(mode)) {
-            throw new Error("Could not open " + debugFile.fsName);
+    var ctDebugError = ctTryDebugWrite(CT_DEBUG_LOG_PATH, mode, message);
+    if (ctDebugError != "") {
+        var ctFallbackPath = "";
+        var ctFallbackError = "";
+        try {
+            ctFallbackPath = Folder.temp.fullName + "/ct-price-list-build-debug.log";
+            if (ctFallbackPath != CT_DEBUG_LOG_PATH) {
+                ctFallbackError = ctTryDebugWrite(ctFallbackPath, mode, message);
+            } else {
+                ctFallbackError = "Fallback path is the same as the project log path.";
+            }
+        } catch (ctFolderError) {
+            ctFallbackError = ctFolderError.toString();
         }
-        debugFile.writeln(new Date().toString() + " | " + message);
-        debugFile.close();
-    } catch (ctDebugError) {
+        if (ctFallbackError == "") {
+            CT_DEBUG_LOG_PATH = ctFallbackPath;
+            if (!CT_DEBUG_LOG_FAILURE_ALERTED) {
+                CT_DEBUG_LOG_FAILURE_ALERTED = true;
+                alert("Could not write the project log. Diagnostic logging is using this fallback instead:\r" + CT_DEBUG_LOG_PATH + "\rProject log error: " + ctDebugError);
+            }
+            return;
+        }
         CT_DEBUG_LOG_ENABLED = false;
         if (!CT_DEBUG_LOG_FAILURE_ALERTED) {
             CT_DEBUG_LOG_FAILURE_ALERTED = true;
-            alert("Could not write output/build-debug.log. Debug logging is disabled.\r" + ctDebugError);
+            alert("Debug logging is disabled because neither log location is writable.\rProject log: " + ctDebugError + "\rTemporary log: " + ctFallbackError + "\rIn InDesign, enable Edit > Preferences > Scripting > Allow Scripts to Write Files and Access Network, then run the script again.");
         }
+    }
+}
+
+function ctTryDebugWrite(path, mode, message) {
+    var debugFile = File(path);
+    var isOpen = false;
+    try {
+        if (!debugFile.open(mode)) {
+            return "Could not open " + debugFile.fsName;
+        }
+        isOpen = true;
+        debugFile.writeln(new Date().toString() + " | " + message);
+        debugFile.close();
+        return "";
+    } catch (ctWriteError) {
+        if (isOpen) {
+            try {
+                debugFile.close();
+            } catch (ctCloseError) {
+            }
+        }
+        return ctWriteError.toString();
     }
 }
 

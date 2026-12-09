@@ -26,8 +26,7 @@ function ctLoadConfig(root) {
         }
     }
 
-    // Ask on each build so the user can choose both the country and its source export.
-    // The selected path is runtime-only; config.json/config.local.json are not changed.
+    // Ask which country to build, then use its configured local export when available.
     ctSelectBuildCountryAndDataFile(cfg, root);
     return cfg;
 }
@@ -54,14 +53,25 @@ function ctSelectBuildCountryAndDataFile(cfg, root) {
     }
 
     var region = (selectedIndex == 1 ? "CA" : "US");
-    var countryName = (region == "CA" ? "Canada" : "United States");
+    cfg.region = region;
+    if (!cfg.data) cfg.data = {};
+
+    // Prefer the configured repo-local data file. This avoids opening a cloud picker
+    // when the expected export is already present in the local data folder.
+    var configuredPath = cfg.data[region];
+    var dataFile = configuredPath ? File(ctAbs(root, configuredPath)) : null;
+    if (dataFile && dataFile.exists) {
+        cfg.data[region] = dataFile.fsName;
+        return;
+    }
+
+    // If the configured file isn't present, let the user choose a local export.
     var dataFolder = Folder(root.fullName + "/data");
     var previousFolder = Folder.current;
-    var dataFile = null;
-
+    dataFile = null;
     try {
         if (dataFolder.exists) Folder.current = dataFolder;
-        dataFile = File.openDialog("Select the " + countryName + " price list data file");
+        dataFile = File.openDialog("Select the " + (region == "CA" ? "Canada" : "United States") + " price list data file");
     } finally {
         Folder.current = previousFolder;
     }
@@ -70,9 +80,6 @@ function ctSelectBuildCountryAndDataFile(cfg, root) {
         alert("Price list build cancelled; no data file was selected.");
         return;
     }
-
-    cfg.region = region;
-    if (!cfg.data) cfg.data = {};
     cfg.data[region] = dataFile.fsName;
 }
 

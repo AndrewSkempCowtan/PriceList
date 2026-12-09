@@ -8,8 +8,8 @@
   },
   "region": "US",
   "data": {
-    "US": "data/pricelist_US.txt",
-    "CA": "data/pricelist_CA.txt"
+    "US": "data/USpricelist.txt",
+    "CA": "data/CADpricelist.txt"
   },
   "assets": {
     "sunbrellaLogo": "templates/assets/Sunbrella.indd"

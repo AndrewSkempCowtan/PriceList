@@ -25,7 +25,45 @@ function ctLoadConfig(root) {
             }
         }
     }
+
+    // Ask on each build so the user can choose both the country and its source export.
+    // The selected path is runtime-only; config.json/config.local.json are not changed.
+    ctSelectBuildCountryAndDataFile(cfg);
     return cfg;
+}
+
+function ctSelectBuildCountryAndDataFile(cfg) {
+    var countryDialog = app.dialogs.add({ name: "Price List Country" });
+    var countryDropdown;
+    with (countryDialog.dialogColumns.add()) {
+        with (dialogRows.add()) {
+            staticTexts.add({ staticLabel: "Country:" });
+            countryDropdown = dropdowns.add({
+                stringList: ["United States (US)", "Canada (CA)"],
+                selectedIndex: (cfg.region == "CA" ? 1 : 0)
+            });
+        }
+    }
+
+    var accepted = countryDialog.show();
+    var selectedIndex = countryDropdown.selectedIndex;
+    countryDialog.destroy();
+    if (!accepted) {
+        alert("Price list build cancelled.");
+        exit();
+    }
+
+    var region = (selectedIndex == 1 ? "CA" : "US");
+    var countryName = (region == "CA" ? "Canada" : "United States");
+    var dataFile = File.openDialog("Select the " + countryName + " price list data file");
+    if (dataFile == null) {
+        alert("Price list build cancelled; no data file was selected.");
+        exit();
+    }
+
+    cfg.region = region;
+    if (!cfg.data) cfg.data = {};
+    cfg.data[region] = dataFile.fsName;
 }
 
 function ctReadJson(f) {

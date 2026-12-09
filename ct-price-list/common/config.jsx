@@ -49,6 +49,7 @@ function ctSelectBuildCountryAndDataFile(cfg, root) {
     countryDialog.destroy();
     if (!accepted) {
         alert("Price list build cancelled.");
+        cfg.cancelled = true; // callers check this and stop
         return;
     }
 
@@ -78,6 +79,7 @@ function ctSelectBuildCountryAndDataFile(cfg, root) {
 
     if (dataFile == null) {
         alert("Price list build cancelled; no data file was selected.");
+        cfg.cancelled = true;
         return;
     }
     cfg.data[region] = dataFile.fsName;

@@ -1,6 +1,0 @@
-{
-  "_comment": "Copy to config.local.json (gitignored) to override paths on one machine. Any key in config.json can be overridden.",
-  "data": {
-    "US": "/Users/you/Cowtan Sync/pricelist.txt"
-  }
-}

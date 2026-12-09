@@ -1,0 +1,17 @@
+{
+  "document": "Collection Price List",
+  "brand": "Jane Churchill",
+  "type": "Fabric",
+  "collection": {
+    "name": "Fall 2026",
+    "patterns": "J0319-J0359, J0069, J896F"
+  },
+  "region": "US",
+  "data": {
+    "US": "data/USpricelist.txt",
+    "CA": "data/CADpricelist.txt"
+  },
+  "assets": {
+    "sunbrellaLogo": "templates/assets/Sunbrella.indd"
+  }
+}

@@ -71,12 +71,15 @@ function validationReadExport(file) {
         if (fields.length <= skuColumn || fields.length <= priceColumn) continue;
         var sku = validationTrim(fields[skuColumn]);
         if (sku == "") continue;
-        if (prices[sku] !== undefined) duplicateRows++;
-        prices[sku] = validationTrim(fields[priceColumn]);
+        if (prices[sku] !== undefined) {
+            duplicateRows++; // first row wins, as in update-prices.jsx
+        } else {
+            prices[sku] = validationTrim(fields[priceColumn]);
+        }
         rowCount++;
     }
     if (rowCount == 0) validationError("No product rows with SKUs were found in the source export.");
-    if (duplicateRows > 0) validationWarning("Source export has " + duplicateRows + " duplicate SKU row(s); the last row is used for comparison.");
+    if (duplicateRows > 0) validationWarning("Source export has " + duplicateRows + " duplicate SKU row(s); the first row is used for comparison.");
 
     validationLog("Source: " + file.fsName);
     validationLog("Source rows with SKUs: " + rowCount);

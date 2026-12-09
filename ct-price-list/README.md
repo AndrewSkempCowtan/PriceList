@@ -1,40 +1,128 @@
 # ct-price-list
 
-Collection Price List automation for Adobe InDesign. The scripts build a collection-specific price list from pipe-delimited Cowtan & Tout/Jan Churchill product exports.
+Collection price list automation for Adobe InDesign. The scripts build a collection price list from the pipe-delimited Cowtan & Tout / Jane Churchill product exports, then check the finished document against the export.
+
+## Keep the data on your computer
+
+**The product exports must be saved on your own computer's disk, in `ct-price-list/data/`.** InDesign scripts can only read files that are physically on the machine. They cannot read files that live only in the cloud.
+
+- Save the US export as `data/USpricelist.txt` and the Canadian export as `data/CADpricelist.txt`.
+- If the repository folder is inside OneDrive (or another sync service), right-click each export and choose **Always keep on this device**. A file that shows a cloud icon is "online-only", and the script cannot read it.
+- Do not run the build against a file in an email attachment, Teams, SharePoint or a browser download preview. Save a copy into `data/` first.
+- When the file is in `data/` and stored locally, the build finds it automatically and does not show a file picker.
 
 ## What's here
 
 | Path | What |
 |---|---|
-| `scripts/build.jsx` | Builds the price-list layout in the open InDesign document. It supports country selection, configured regional exports, collection filtering, and US/Canadian price columns. |
-| `scripts/update-prices.jsx` | Updates the prices in an existing list from a selected export. Patterns missing from the export are changed to `NA`. |
-| `common/config.jsx` | Shared configuration and file-resolution helpers, including the country/file dialog and collection-pattern matching. |
-| `config.json` | Repository configuration for brand, type, collection, region, data files, and assets. |
-| `config.local.example.json` | Example machine-specific path overrides. Copy it to `config.local.json` when needed. |
+| `scripts/build.jsx` | Builds the price list in the open InDesign document. See [build.jsx](#buildjsx-build-the-price-list). |
+| `scripts/validate-pricelist.jsx` | Checks a built or updated document against the export. It never changes the document. See [validate-pricelist.jsx](#validate-pricelistjsx-check-the-finished-document). |
+| `scripts/update-prices.jsx` | Updates the prices in an existing list from a new export. Patterns missing from the export are changed to `NA`. See [update-prices.jsx](#update-pricesjsx-update-prices-only). |
+| `common/config.jsx` | Shared helpers: the country dialog, data-file lookup and collection-pattern matching. |
+| `config.json` | Brand, type, collection, region, data files and assets. |
+| `config.local.example.json` | Example per-machine path overrides. Copy it to `config.local.json` when needed. |
 | `templates/Jane Churchill Fabric Price List Template.idml` | Script-ready InDesign template for the Jane Churchill Fall 2026 collection. |
-| `fixtures/` | Test fixture data. |
+| `templates/assets/Sunbrella.indd` | Sunbrella logo, pasted under Sunbrella products. |
+| `data/` | The product exports (kept locally, see above). |
+| `fixtures/` | Test data. |
 | `reference/` | Reference PDF for visual comparison. |
-| `data/` | Local product exports. US and Canadian exports should be stored here. |
-| `legacy/` | Original scripts retained for reference. |
-| `output/` | Generated PDFs and `build-debug.log` when diagnostic logging is enabled. |
+| `output/` | Exported PDFs, `build-debug.log` and `validation-report.txt`. |
+| `legacy/` | The original scripts, kept for reference. |
 
-## Country and data-file selection
+## One-time setup
 
-When `scripts/build.jsx` starts, it presents a **Price List Country** dialog with:
+1. Install Adobe InDesign and the **Optima LT Std** fonts.
+2. Keep this repository on your computer (not online-only) so InDesign can read the scripts and data.
+3. Save the exports into `data/` as described in [Keep the data on your computer](#keep-the-data-on-your-computer).
 
-- United States (`US`)
-- Canada (`CA`)
+### Running a script
 
-The script then resolves the data file as follows:
+Run the scripts straight from the repository with **File › Scripts › Browse…** in InDesign. Go to `ct-price-list/scripts/` and open the script (`build.jsx` or `validate-pricelist.jsx`). The scripts are not installed in the Scripts panel.
 
-1. It uses the regional path from `config.json` or `config.local.json` if that file exists locally.
-2. For US builds, the default configured file is `data/USpricelist.txt`.
-3. For Canadian builds, the default configured file is `data/CADpricelist.txt`.
-4. If the configured file is not available locally, the script opens a file-selection dialog starting in `ct-price-list/data/`.
+## build.jsx: build the price list
 
-The selection is held in memory for the build and does not overwrite `config.json`.
+### What it does
 
-The data paths in `config.json` are:
+1. Asks which country to build: **United States** or **Canada**.
+2. Loads that country's export from `data/` (US: `data/USpricelist.txt`, Canada: `data/CADpricelist.txt`). If the file is not there, it asks you to pick one.
+3. Works out the brand and type:
+   - If the cursor is in a text frame named `!#!<Brand>-<Type>` (the template's first frame is `!#!Jane Churchill-Fabric`), it uses that and shows no further dialog. Country of origin is included.
+   - Otherwise it shows **Price List Options**: include country of origin, brand and type.
+4. Sorts the products by pattern name and keeps only:
+   - the chosen brand and type;
+   - for the brand and type in `config.json`, only the patterns in `collection.patterns`;
+   - rows with a price (not blank or `$0`) and fabric contents;
+   - SKUs that do not start with `P` (plus the script's existing skip rules for `8875`/`L8875`).
+5. Lays out each product in the text frame: a pattern/price header, the colorways, contents, then width, repeat, weight, origin, finish, testing, qualities and coordinates. Products with many colorways are split across two columns. Sunbrella products get the Sunbrella logo and trademark line.
+6. Applies the paragraph and character styles and tidies abbreviations (for example `Poly` → `Polyester`). Any style missing from the document is created.
+7. **Adds pages as needed.** If the list does not fit, it adds a page after the last one, with a matching frame threaded to it, until nothing is overset.
+8. Checks every price cell, and widens any cell whose price does not fit.
+9. Shows a summary: how many products were placed, how many frames were used, how many pages were added, and any problems.
+
+Lines in the export that are not product rows (for example an error message the export system wrote into the file) are skipped. They are listed in the summary and the log, because they usually mean the export dropped a record. Ask whoever runs the export to check it.
+
+### How to use it
+
+1. Make sure the export is saved locally in `data/` (see [Keep the data on your computer](#keep-the-data-on-your-computer)).
+2. Check `config.json`: `brand`, `type` and `collection.patterns` (see [Collection filtering](#collection-filtering)).
+3. Open a **fresh** copy of the template. Opening the `.idml`, or a `.indt` saved from it, gives an untitled document. Do not build into a document that already has products in it.
+4. Click inside the first text frame so the cursor is blinking. Do not select the frame itself.
+5. Choose **File › Scripts › Browse…** and open `scripts/build.jsx`.
+6. Choose the country. If asked, choose the export file.
+7. Wait for the **Price list build completed** message and read it.
+8. Run **validate-pricelist.jsx** (below).
+9. **File › Export › Adobe PDF (Print)** to `output/`, and compare with `reference/`.
+
+Cancelling the country dialog or the file picker stops the build, and the document is not changed.
+
+## validate-pricelist.jsx: check the finished document
+
+### What it does
+
+It compares the open document with the export you choose and reports:
+
+- prices that do not match the export;
+- price cells that are empty, contain `NA`, or are hidden because their text is overset;
+- SKUs in the document that are not in the export;
+- price cells with no matching pattern cell;
+- leftover build markers such as `<Pattern>` or `<SKUs>`;
+- text frames with overset text.
+
+It only reads the document and never changes it. The full report is written to `output/validation-report.txt`.
+
+### How to use it
+
+1. Open the built (or price-updated) document in InDesign.
+2. Choose **File › Scripts › Browse…** and open `scripts/validate-pricelist.jsx`.
+3. Select **the same export** that was used for the build or the price update, from `data/`.
+4. Read the result:
+   - **PASS** means the structure and prices match the export.
+   - **FAIL** means you should open `output/validation-report.txt` for details. The first 10 mismatched or hidden prices are listed by SKU.
+
+## update-prices.jsx: update prices only
+
+### What it does
+
+It changes the prices in a list that `build.jsx` already made, and leaves the layout alone.
+
+- It finds every price cell (each is labeled with its SKU) and looks the SKU up in the export.
+- If the price is different, it replaces it. If the SKU isn't in the export, it sets the price to `NA`.
+- It lists any SKU whose export price is `$0` or blank, and any export lines that aren't product rows.
+- The whole update is a single undo step: **Edit › Undo** puts every price back.
+- It writes the details, including every price change as old → new, to `output/update-prices-report.txt`.
+
+### How to use it
+
+1. Save the new export on your computer as `data/USpricelist.txt` or `data/CADpricelist.txt`.
+2. Open the existing InDesign price list.
+3. Choose **File › Scripts › Browse…** and open `scripts/update-prices.jsx`.
+4. Choose the country. Confirm the export shown, or choose **No** to pick a different file.
+5. Read the summary. Any `NA` prices are patterns missing from the new export.
+6. Run `validate-pricelist.jsx` with the same export, then export to PDF.
+
+## Configuration
+
+### Data files
 
 ```json
 "region": "US",
@@ -44,154 +132,43 @@ The data paths in `config.json` are:
 }
 ```
 
-To override a path on one machine, copy `config.local.example.json` to `config.local.json` and change the relevant entry. `config.local.json` is intended for machine-specific paths and should not be committed.
+Paths are relative to `ct-price-list/` unless they are absolute. To use a different path on one machine, copy `config.local.example.json` to `config.local.json` and change the entry there. Don't commit `config.local.json`. The path must still point to a file stored on that computer.
 
-## Collection filtering
+US exports use the `SELLPRICE` column and Canadian exports use `CADSELL`. The export must be pipe-delimited (`|`) and include at least `BNAME`, `Type`, `Pattern`, `SELLPRICE` or `CADSELL`, `C1`, `FAB1`, `WIDTH`, `FIN1`, `TEST1`, `QLT1` and `COORDINATE`. `DESC111` is used for sorting.
 
-`collection.patterns` accepts comma-separated exact patterns and ranges:
+### Collection filtering
+
+`collection.patterns` takes comma-separated exact patterns and ranges:
 
 ```json
 "patterns": "J0319-J0359, J0069, J896F"
 ```
 
-An empty pattern value matches all patterns for the selected brand and type.
+The filter applies only when building the `brand` and `type` set in `config.json`. An empty value builds every pattern for that brand and type. For a different brand or type, change `brand`/`type` and rename the first text frame to `!#!<Brand>-<Type>`.
 
-## Building a price list
+### Sunbrella logo
 
-1. Pull the latest repository changes.
-2. Make sure the required US or Canadian export is locally available in `ct-price-list/data/`.
-3. Open the InDesign template or an existing script-ready document.
-4. Place the cursor inside the first price-list text frame.
-5. Run `scripts/build.jsx` through InDesign's Scripts panel.
-6. Choose the country and confirm the file selection if prompted.
-7. Use `output/build-debug.log` to diagnose build problems.
-8. Export the finished InDesign document to PDF and compare it with `reference/`.
+The build copies the logo from `templates/assets/Sunbrella.indd`, which must contain a text frame named `logo`. To use another file, set `assets.sunbrellaLogo` in `config.json` or `config.local.json`.
 
-The script reads `DESC111` for sorting and expects the export header to contain fields such as `BNAME`, `Type`, `Pattern`, `SELLPRICE` or `CADSELL`, `DESC3`, `C1`, `FAB1`, `WIDTH`, and `COUNTRY`. US exports use `SELLPRICE`; Canadian exports use `CADSELL`.
+## Troubleshooting
 
-## Adobe InDesign errors and fixes
+Every build writes a step-by-step log to `output/build-debug.log`. If the build fails, the last lines show the step and the product it was on. If `output/` cannot be written to, the log goes to `ct-price-list-build-debug.log` in the system temporary folder instead.
 
-### Country or file dialog does not appear
+| Message or symptom | What to do |
+|---|---|
+| "Click inside the price list text frame…" | Click into the text so the cursor blinks. Don't select the frame with the selection tool. |
+| "Open the price list document first." | Open the template before running the script. |
+| The file picker opens, or opens in OneDrive | The configured export isn't on this computer. Save it into `data/`, and set it to **Always keep on this device** if the folder syncs. |
+| "Locate the data file and try again." | No export was chosen or found. Check the country and that the file is in `data/`. |
+| "missing required columns" | The export is wrong or incomplete. Check the country matches the export and the header names above. |
+| "line(s) that are not product rows were skipped" | The export contains an error message. The build still completes, but check with whoever runs the export that no product is missing. |
+| "No products matched…" | Check the brand and type (dialog or frame name), `collection.patterns`, and that the rows have a price and contents. |
+| "Find Sunbrella InDesign File…" or "no text frame named 'logo'" | Put `Sunbrella.indd` in `templates/assets/` with a frame named `logo`, or set `assets.sunbrellaLogo`. |
+| "Could not read config.json" | The JSON has a syntax error, such as a missing comma, a trailing comma or a comment. |
+| Text still overset after the build | A single product may be taller than a column. Check the last frame. |
+| Validator reports hidden (overset) prices | Usually a text frame is overset too. Re-run the build in a fresh template, or add frames so the list fits. |
+| `NA` after `update-prices.jsx` | That pattern isn't in the selected export. Check the export is the right country and is current. |
+| "No price cells were found" (`update-prices.jsx`) | The document wasn't made by `build.jsx`. Build the list first, then update it. |
+| Country of origin is missing | Choose **Include Country of Origin: Yes**, or build from the named frame, which always includes it. |
 
-- Confirm that `build.jsx` and `common/config.jsx` are from the latest `main` branch.
-- Confirm that InDesign is showing the `ct-price-list/scripts/` alias, not an old scripts-folder copy.
-- Reload or restart InDesign after changing script files.
-- Make sure `app.selection[0]` is inside a text frame, not on the page canvas or in a panel.
-
-### "No document open" or "No selection"
-
-The script requires an open InDesign document and a blinking cursor or selection inside a text frame. Open the `.indt` template or script-ready document and click inside the first threaded frame before running the script.
-
-### The file picker opens in OneDrive or Cloud storage
-
-OneDrive or another cloud provider may be the operating system's active file location. This does not mean the script failed:
-
-- Open a copy of the export from `ct-price-list/data/` if it is available locally.
-- In OneDrive, use **Always keep on this device** for `USpricelist.txt` or `CADpricelist.txt`.
-- Copy the export into `ct-price-list/data/` on the local disk.
-- Confirm that the file is not cloud-only or unavailable offline.
-
-The script will not open the cloud picker when the configured local file exists and is readable.
-
-### "Locate the data file and try again"
-
-The script could not find or use a data file. Verify:
-
-- The selected country matches the export type.
-- `config.json` names the correct local file.
-- `USpricelist.txt` or `CADpricelist.txt` exists locally.
-- The file is not open exclusively in another application.
-- The export has not been moved or renamed.
-
-### "Could not read" a JSON configuration file
-
-This indicates a syntax problem in `config.json` or `config.local.json`. Use valid JSON, check commas and quotation marks, and remove any comments or trailing commas.
-
-### "Find Sunbrella InDesign File and try again"
-
-`build.jsx` requires a Sunbrella InDesign asset before it completes the build. Place `Sunbrella.indd` at:
-
-```text
-templates/assets/Sunbrella.indd
-```
-
-You can alternatively set `assets.sunbrellaLogo` in `config.json` or `config.local.json` to an absolute or repository-relative path.
-
-### Missing logo asset or incorrect asset path
-
-Check `templates/assets/Sunbrella.indd` and `config.json`. The script first checks the configured path, then legacy locations, and finally asks the user to select the file.
-
-### Price column is wrong or missing
-
-- US exports must contain `SELLPRICE`.
-- Canadian exports must contain `CADSELL`.
-- The export must be pipe-delimited (`|`).
-- The header names must match the names listed in the build section.
-
-### Products or patterns are missing
-
-Check the following:
-
-- The brand and type are correct in the dialog or in the named text frame.
-- `collection.patterns` includes the required SKU or range.
-- The export row has a non-zero price.
-- Required fields such as pattern, SKU, content, and width are present.
-- The SKU is not starting with `P` and the script's existing skip rules do not exclude it.
-
-### Country of origin is missing
-
-Choose **Include Country of Origin: Yes** in the build dialog, or use a text frame labeled for a brand/type where origin is enabled. The script expects the export's `COUNTRY` field.
-
-### Text frame has overset text
-
-An overset occurs when the layout fills the frame, causing a red `+` indicator:
-
-- Confirm the correct template is being used.
-- Check the collection pattern range.
-- Remove two-column-heavy or unexpectedly included rows.
-- Resize or rethread the template frames only if the approved layout allows it.
-- Review the last row and the PDF against `reference/`.
-
-### `NA` appears after running `update-prices.jsx`
-
-`NA` means the existing pattern/SKU was not found in the selected export. Confirm that the export is from the correct country and contains the current `Pattern` column.
-
-### Complete.jsx runs unexpectedly or not at all
-
-`Complete.jsx` is optional. If present at the repository root, `build.jsx` evaluates it after the build. If absent, the script shows `Done!` instead.
-
-### Build logging is disabled or moved
-
-The normal log location is:
-
-```text
-ct-price-list/output/build-debug.log
-```
-
-If that location is unwritable, InDesign writes a fallback log to the system temporary folder:
-
-```text
-ct-price-list-build-debug.log
-```
-
-When neither location is writable, diagnostic logging is disabled and an alert explains the error.
-
-## Annual/price-only updates
-
-1. Put the new export in `data/`.
-2. Open the existing InDesign price list.
-3. Run `update-prices.jsx`.
-4. Select the new export.
-5. Search for `NA` and identify patterns missing from the export.
-6. Export the revised list to PDF.
-
-## Canada
-
-The Canadian export is expected at `data/CADpricelist.txt` unless overridden in `config.json` or `config.local.json`. Canadian prices are read from `CADSELL`; US prices are read from `SELLPRICE`.
-
-## Still needed
-
-- First real InDesign test after OneDrive or local-file behavior changes.
-- Confirm the Canadian layout against a Canadian reference PDF.
-- Replace or supply `templates/assets/Sunbrella.indd` on every build machine.
-- Add `Complete.jsx` only if repository-specific post-processing is required.
+`Complete.jsx` is optional. If it exists in `ct-price-list/`, the build runs it at the end instead of showing the summary.

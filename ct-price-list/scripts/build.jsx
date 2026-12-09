@@ -3,30 +3,86 @@
 var CT_ROOT = File($.fileName).parent.parent; // repo root
 var CT = ctLoadConfig(CT_ROOT);
 var CT_PATTERNS = ctParsePatternSpec(CT.collection ? CT.collection.patterns : "");
+var CT_DEBUG = true; // Set false to disable diagnostic logging.
+var CT_DEBUG_LOG_ENABLED = true;
+var CT_DEBUG_LOG_FAILURE_ALERTED = false;
 
-main();
+ctDebugStart();
+try {
+    ctDebugCheckpoint("Script entry");
+    main();
+    ctDebugCheckpoint("Script exit");
+} catch (ctBuildError) {
+    ctDebugCheckpoint("Unhandled error: " + ctBuildError);
+    throw ctBuildError;
+}
+
+function ctDebugStart() {
+    if (!CT_DEBUG) {
+        return;
+    }
+    ctDebugWrite("=== Build started ===", "w");
+}
+
+function ctDebugCheckpoint(message) {
+    if (CT_DEBUG) {
+        ctDebugWrite(message, "a");
+    }
+}
+
+function ctDebugWrite(message, mode) {
+    if (!CT_DEBUG_LOG_ENABLED) {
+        return;
+    }
+    try {
+        var debugFile = File(CT_ROOT.fullName + "/output/build-debug.log");
+        if (!debugFile.open(mode)) {
+            throw new Error("Could not open " + debugFile.fsName);
+        }
+        debugFile.writeln(new Date().toString() + " | " + message);
+        debugFile.close();
+    } catch (ctDebugError) {
+        CT_DEBUG_LOG_ENABLED = false;
+        if (!CT_DEBUG_LOG_FAILURE_ALERTED) {
+            CT_DEBUG_LOG_FAILURE_ALERTED = true;
+            alert("Could not write output/build-debug.log. Debug logging is disabled.\r" + ctDebugError);
+        }
+    }
+}
 
 function main() {
+    ctDebugCheckpoint("main: checking document and selection");
     var test = false; // test switch
     //var test = true; // test switch
     if (app.documents.length > 0) {
         if (app.selection[0] != null) { // blinking cursor must be in a text box for script to work
+            ctDebugCheckpoint("main: document and selection found");
             if (app.selection[0].parentTextFrames[0].name.search('!#!') < 0) { // if text box not labeled ask for options
+                ctDebugCheckpoint("main: opening options dialog");
                 var dialogData = dialog();
                 if (dialogData.length > 0) {
+                    ctDebugCheckpoint("main: options accepted");
                     priceGuide(dialogData[0], dialogData[1], dialogData[2], test);
+                } else {
+                    ctDebugCheckpoint("main: options dialog cancelled");
                 }
             } else { // if text box labeled, skip dialog
                 var selectedBrand = app.selection[0].parentTextFrames[0].name.replace('!#!', '').replace(/\-.+$/, '');
                 var selectedType = app.selection[0].parentTextFrames[0].name.replace('!#!', '').replace(/^.+\-/, '');
+                ctDebugCheckpoint("main: using labeled frame for " + selectedBrand + " / " + selectedType);
                 priceGuide(0, selectedBrand, selectedType, test); // country of origin enabled
             }
+        } else {
+            ctDebugCheckpoint("main: no selection; build not started");
         }
+    } else {
+        ctDebugCheckpoint("main: no document open; build not started");
     }
 }
 
 function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
     var doc = app.activeDocument;
+    ctDebugCheckpoint("priceGuide: start for " + selectedBrand + " / " + selectedType);
     // Make certain that user interaction (display of dialogs, etc.) is turned on.
     app.scriptPreferences.userInteractionLevel = UserInteractionLevels.interactWithAll;
 
@@ -42,23 +98,30 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
 
     // Data file: config.json "data" for the configured "region", then Edmond's old paths, then a dialog.
     var file = ctFindFile(CT_ROOT, ctDataPath(CT), ["~/Cowtan Sync/pricelist.txt", "///Public/All Brands/Price Guides/data/pricelist.txt"], "Select Data File");
+    ctDebugCheckpoint("priceGuide: data file resolved: " + (file == null ? "not found" : file.fsName));
 
 
     // Sunbrella logo: config.json "assets.sunbrellaLogo", then Edmond's old paths, then a dialog.
     var sunbrellaLogoFile = ctFindFile(CT_ROOT, CT.assets && CT.assets.sunbrellaLogo, ["~/Desktop/InDesign_Assets/Sunbrella.indd", "///Public/All Brands/Price Guides/logos/Sunbrella.indd"], "Select Sunbrella Logo InDesign File");
+    ctDebugCheckpoint("priceGuide: Sunbrella asset resolved: " + (sunbrellaLogoFile == null ? "not found" : sunbrellaLogoFile.fsName));
     if (sunbrellaLogoFile == null) {
         alert('Find Sunbrella InDesign File and try again.');
+        ctDebugCheckpoint("priceGuide: stopped because Sunbrella asset was not found");
         return;
     };
 
+    ctDebugCheckpoint("priceGuide: opening Sunbrella asset");
     app.open(sunbrellaLogoFile);
+    ctDebugCheckpoint("priceGuide: copying logo story");
     app.activeDocument.textFrames.itemByName('logo').parentStory.texts[0].select();
     app.copy();
     app.activeDocument.close(SaveOptions.no);
+    ctDebugCheckpoint("priceGuide: logo copied and asset document closed");
 
     if (file != null) {
         // DATA MANIPULATION===================================================
         // create an array of all the lines from the text loaded, each line as an array entry
+        ctDebugCheckpoint("priceGuide: reading data file");
         file.open("r");
 
         // presort is used to sort patterns alphabetically
@@ -67,6 +130,7 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
         var preSortData = [];
         preSortData = file.read().split(/\r\n|\n\r|\r|\n/);
         file.close();
+        ctDebugCheckpoint("priceGuide: data read; " + preSortData.length + " lines");
 
         var preSortDataHeader = [];
         preSortDataHeader = preSortData[0].split('|');
@@ -109,7 +173,10 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
         var DESC4Pos = findTermPosition('DESC4', dataHeader);
         var COORDINATEPos = findTermPosition('COORDINATE', dataHeader);
         
+        ctDebugCheckpoint("priceGuide: header positions resolved");
+        ctDebugCheckpoint("priceGuide: creating styles");
         createStyles();
+        ctDebugCheckpoint("priceGuide: styles created");
 
         if (test) {
             var loopStart = 1110;
@@ -120,7 +187,9 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
         }
 
         // ===========================================================================================
+        ctDebugCheckpoint("priceGuide: starting product loop, rows " + loopStart + " to " + (loopEnd - 1));
         for (var i = loopStart; i < loopEnd; i++) {
+            ctDebugCheckpoint("row " + i + ": start");
             var thisLine = dataByLine[i].split('|');
             if (i != loopEnd - 1) {
                 var nextLine = dataByLine[i + 1].split('|');
@@ -146,6 +215,7 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
             var thisWeight = thisLine[WEIGHTPos];
             var thisCountry = thisLine[COUNTRYPos].replace(/ +$/, '');
             var thisCopyright = thisLine[DESC4Pos].replace(/ +$/, '');
+            ctDebugCheckpoint("row " + i + ": fields read, SKU " + thisSKU);
 
             // Sunbrella flag ========================================================================
             if (thisDesigner == 'Sunbrella' || thisDesigner == 'SUNBRELLA' || thisLine.join().search(/Sunbrella/i) > -1) {
@@ -206,10 +276,12 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
                 continue;
             }
 
+            ctDebugCheckpoint("row " + i + ": selected for layout, SKU " + thisSKU);
 
             // fill in the content ========================================================
 
             // add Pattern, Price and Designer ============================================
+            ctDebugCheckpoint("row " + i + ": adding header");
             function addHeader() {
                 var myTable = app.selection[0].tables.add();
                 with (myTable) {
@@ -260,6 +332,7 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
             addHeader();
 
             // add SKUs and colors ======================================================================
+            ctDebugCheckpoint("row " + i + ": adding SKUs");
             if (twoCol) {
                 function addSKUs1of2() {
                     var thisColorwaysArray = ['<SKUs>'];
@@ -303,6 +376,7 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
             };
 
             // add Content and Specs ====================================================================
+            ctDebugCheckpoint("row " + i + ": adding specs");
             function addSpecs() {
                 var j = Fab1Pos.valueOf();
                 if (thisLine[j] !== '') {
@@ -413,13 +487,16 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
             addSpecs();
 
             if (twoCol) {
+                ctDebugCheckpoint("row " + i + ": adding second column");
                 addHeader();
                 addSKUs2of2();
                 addSpecs();
             };
+            ctDebugCheckpoint("row " + i + ": complete");
             // END FILLING IN CONTENT AND LOOP TO NEXT LINE OF DATA =============================== 
         };
 
+        ctDebugCheckpoint("priceGuide: product loop complete; applying GREP replacements");
         findReplace('<Pattern>', '', '', '$0', '', doc.paragraphStyleGroups.itemByName('Main Pages').paragraphStyles.itemByName('Pattern'), app.selection[0]);
         findReplace('<Pattern>', '', doc.paragraphStyleGroups.itemByName('Main Pages').paragraphStyles.itemByName('Pattern'), '', '', '', app.selection[0]);
         findReplace(' ?<TM>TM', '', '', 'TM', doc.characterStyles.itemByName('TM'), '', app.selection[0]);
@@ -473,14 +550,18 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
         findReplace('Lansdowne Tas\\w* Tie\\w*', '', '', 'Lansdowne Tassel Tieback', '', '', app.selection[0]);
         findReplace('Botanique Spectacula\\>', '', '', 'Botanique Spectaculaire~SII', '', '', app.selection[0]);
         findReplace('Virgin Wool', '', '', 'Virgin~SWool', '', '', app.selection[0]);
+        ctDebugCheckpoint("priceGuide: GREP replacements complete");
 
         var scriptFile = File(File($.fileName).parent.parent.fullName.toString() + '/Complete.jsx');
         if (scriptFile.exists) {
+            ctDebugCheckpoint("priceGuide: running Complete.jsx");
             $.evalFile(scriptFile);
         } else {
+            ctDebugCheckpoint("priceGuide: Complete.jsx not found; showing Done");
             alert("Done!");
         }
     } else {
+        ctDebugCheckpoint("priceGuide: no data file selected");
         alert("Locate the data file and try again.")
     }
     // restore original measurement units
@@ -488,6 +569,7 @@ function priceGuide(PGSwitch, selectedBrand, selectedType, test) {
         horizontalMeasurementUnits = ph1;
         verticalMeasurementUnits = pv1;
     };
+    ctDebugCheckpoint("priceGuide: finished and restored measurement units");
 }
 
 

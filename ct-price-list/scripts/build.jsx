@@ -392,7 +392,20 @@ function priceGuideBuild(doc, PGSwitch, selectedBrand, selectedType, test) {
     applyStylesAndCleanup(doc);
     ctDebugCheckpoint("priceGuide: styles and clean-up applied");
 
-    var summary = "Price list build completed: " + placedCount + " products placed.";
+    // Add threaded pages until the whole list fits, then make sure every price is visible.
+    var story = app.selection[0].parentStory;
+    var flow = ctFlowStory(doc, story, 100);
+    var priceFit = ctFitPriceCells(story);
+    if (priceFit.widened > 0) {
+        var flow2 = ctFlowStory(doc, story, 100);
+        flow.added += flow2.added;
+        flow.stillOverset = flow2.stillOverset;
+    }
+
+    var summary = "Price list build completed: " + placedCount + " products placed on " + story.textContainers.length + " frame(s)";
+    summary += (flow.added > 0 ? " (" + flow.added + " page(s) added)." : ".");
+    if (flow.stillOverset) summary += "\r\rSome text is still overset: a product may be too tall for one column. Check the last frame.";
+    if (priceFit.stillOverset.length > 0) summary += "\r\rThese prices do not fit their cell: " + priceFit.stillOverset.join(', ');
     if (malformedLines.length > 0) {
         summary += "\r\rThe data file has " + malformedLines.length + " line(s) that are not product rows and were skipped (line " +
             malformedLines.join(', ') + "). This is usually an error from the export; check that no products are missing.";
@@ -445,6 +458,7 @@ function addHeader(doc, row) {
     cell2.verticalJustification = VerticalJustification.BOTTOM_ALIGN;
     cell2.contents = row.price;
     cell2.texts[0].appliedParagraphStyle = mainPages.paragraphStyles.itemByName('Price');
+    myTable.rows[0].autoGrow = true; // the height above is a minimum; let the row grow to fit its text
 
     app.selection[0].contents = '<Pattern>\r';
 
@@ -594,6 +608,81 @@ function applyStylesAndCleanup(doc) {
     findReplace('Lansdowne Tas\\w* Tie\\w*', '', '', 'Lansdowne Tassel Tieback', '', '', target);
     findReplace('Botanique Spectacula\\>', '', '', 'Botanique Spectaculaire~SII', '', '', target);
     findReplace('Virgin Wool', '', '', 'Virgin~SWool', '', '', target);
+}
+
+// ---- pages: grow the document until the story fits -------------------------------------------
+
+// While the story is overset, add a page after the last frame's page and thread a copy of that
+// frame onto it (same position on the page, same columns). Stops if a new frame receives nothing.
+function ctFlowStory(doc, story, maxPages) {
+    var result = { added: 0, stillOverset: false };
+    story.recompose();
+    while (story.overflows && result.added < maxPages) {
+        var containers = story.textContainers;
+        var last = containers[containers.length - 1];
+        var lastPage = last.parentPage;
+        if (lastPage == null) break; // last frame is on the pasteboard; leave it to the user
+
+        var page = doc.pages.add(LocationOptions.AFTER, lastPage);
+        try { page.appliedMaster = lastPage.appliedMaster; } catch (masterError) {}
+
+        // Same position relative to the page, whatever the ruler origin or page side.
+        var fb = last.geometricBounds, pb = lastPage.bounds, nb = page.bounds;
+        var frame = page.textFrames.add();
+        frame.geometricBounds = [fb[0] - pb[0] + nb[0], fb[1] - pb[1] + nb[1], fb[2] - pb[0] + nb[0], fb[3] - pb[1] + nb[1]];
+        try { frame.appliedObjectStyle = last.appliedObjectStyle; } catch (styleError) {}
+        var src = last.textFramePreferences, dst = frame.textFramePreferences;
+        var prefNames = ['textColumnCount', 'textColumnGutter', 'useFixedColumnWidth', 'textColumnFixedWidth',
+            'insetSpacing', 'verticalJustification', 'firstBaselineOffset', 'ignoreWrap'];
+        for (var n = 0; n < prefNames.length; n++) {
+            try { dst[prefNames[n]] = src[prefNames[n]]; } catch (prefError) {}
+        }
+        last.nextTextFrame = frame;
+        result.added++;
+        story.recompose();
+        ctDebugCheckpoint("flow: added page " + page.name + " (" + result.added + ")");
+
+        if (frame.characters.length == 0) {
+            ctDebugCheckpoint("flow: new frame received no text; stopping");
+            break;
+        }
+    }
+    result.stillOverset = story.overflows;
+    return result;
+}
+
+// A price whose text does not fit its cell shows as blank. Widen such cells, taking the width
+// from the pattern cell so the table keeps its total width.
+function ctFitPriceCells(story) {
+    var result = { widened: 0, stillOverset: [] };
+    story.recompose();
+    for (var t = 0; t < story.tables.length; t++) {
+        var table = story.tables[t];
+        if (table.cells.length < 2) continue;
+        var cell1 = table.cells[0], cell2 = table.cells[1];
+        var label = String(cell2.label);
+        if (!/cell2$/.test(label)) continue;
+        if (!cell2.overflows) continue;
+
+        try { table.rows[0].autoGrow = true; } catch (growError) {}
+        var steps = 0;
+        story.recompose();
+        while (cell2.overflows && steps < 12) { // up to 36 pt wider
+            cell1.width = cell1.width - 3;
+            cell2.width = cell2.width + 3;
+            steps++;
+            story.recompose();
+        }
+        var sku = label.replace(/cell2$/, '');
+        if (cell2.overflows) {
+            result.stillOverset.push(sku);
+            ctDebugCheckpoint("price cell for " + sku + " is still overset");
+        } else if (steps > 0) {
+            result.widened++;
+            ctDebugCheckpoint("price cell for " + sku + " widened by " + (steps * 3) + " pt");
+        }
+    }
+    return result;
 }
 
 // ---- styles: create any swatch/style the document is missing ----------------------------------

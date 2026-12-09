@@ -122,6 +122,7 @@ function validationCheckDocument(doc, source) {
     var mismatches = 0;
     var missingSkus = 0;
     var placeholderCount = 0;
+    var oversetPriceCount = 0;
 
     for (var tableIndex = 0; tableIndex < tables.length; tableIndex++) {
         var cells = tables[tableIndex].cells;
@@ -136,7 +137,13 @@ function validationCheckDocument(doc, source) {
                 sku = label.replace(/cell2$/, "");
                 cell2BySku[sku] = (cell2BySku[sku] || 0) + 1;
                 priceCellCount++;
-                var actualPrice = validationTrim(cell.contents);
+                // cell.contents can read as blank for a cell whose text is overset or not yet
+                // laid out (e.g. in overset story text), so read the text itself.
+                var actualPrice = validationTrim(cell.texts.length > 0 ? cell.texts[0].contents : cell.contents);
+                if (cell.overflows) {
+                    oversetPriceCount++;
+                    if (oversetPriceCount <= 10) validationLog("Price cell for " + sku + " is overset (text does not fit or is in overset story text).");
+                }
                 if (actualPrice == "NA") {
                     naCount++;
                     continue;
@@ -163,6 +170,7 @@ function validationCheckDocument(doc, source) {
         validationError("No generated price cells (labels ending in cell2) found. The build may not have completed or may be using an older script.");
     }
     if (emptyPriceCount > 0) validationError(emptyPriceCount + " generated price cell(s) are empty.");
+    if (oversetPriceCount > 0) validationError(oversetPriceCount + " price cell(s) are not visible (overset). If a text frame is also overset, add pages/frames so the list fits.");
     if (naCount > 0) validationError(naCount + " price cell(s) contain NA; the SKU was not found in the selected export.");
     if (missingSkus > 0) validationError(missingSkus + " document SKU(s) are absent from the selected export.");
     if (mismatches > 0) validationError(mismatches + " document price(s) do not match the selected export.");
@@ -202,6 +210,7 @@ function validationCheckDocument(doc, source) {
     validationLog("Generated price cells checked: " + priceCellCount);
     validationLog("NA prices: " + naCount);
     validationLog("Empty prices: " + emptyPriceCount);
+    validationLog("Overset (hidden) prices: " + oversetPriceCount);
     validationLog("Price mismatches: " + mismatches);
     validationLog("Document SKUs missing from export: " + missingSkus);
     validationLog("Frames with overset text: " + overflowCount);
